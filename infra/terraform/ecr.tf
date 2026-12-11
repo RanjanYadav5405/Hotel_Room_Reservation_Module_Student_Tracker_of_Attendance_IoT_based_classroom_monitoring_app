@@ -1,0 +1,23 @@
+# One private repository per service. Immutable tags guarantee that a Git-SHA
+# tag always refers to the same image, which makes rollback deterministic.
+resource "aws_ecr_repository" "svc" {
+  for_each             = local.services
+  name                 = "campus/${each.key}"
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = var.ecr_force_delete
+  image_scanning_configuration { scan_on_push = true } # second scan, after Trivy in Jenkins
+  encryption_configuration { encryption_type = "AES256" }
+}
+
+resource "aws_ecr_lifecycle_policy" "svc" {
+  for_each   = aws_ecr_repository.svc
+  repository = each.value.name
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Keep the last 20 images (enough rollback history, bounded storage cost)"
+      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 20 }
+      action       = { type = "expire" }
+    }]
+  })
+}
